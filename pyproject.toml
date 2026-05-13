@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "web-scrape-pipeline-starter"
+version = "0.1.0"
+description = "Dependency-light HTML scraping pipeline with JSONL and Postgres-ready output"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Photon101" }]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+web-scrape-pipeline = "web_scrape_pipeline_starter.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
