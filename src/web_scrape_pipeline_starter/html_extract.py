@@ -19,11 +19,18 @@ class ProductHTMLParser(HTMLParser):
         if tag == "article" and "product-card" in classes:
             self._current = {
                 "record_id": attr.get("data-sku", "").strip(),
+                "product_url": attr.get("data-url", "").strip(),
                 "availability": attr.get("data-availability", "").strip(),
             }
             return
         if self._current is None:
             return
+        if tag == "a" and "product-link" in classes:
+            self._current["product_url"] = attr.get("href", "").strip()
+        elif tag == "img" and "product-image" in classes:
+            image_urls = self._current.setdefault("image_urls", "")
+            urls = [url for url in [image_urls, attr.get("src", "").strip()] if url]
+            self._current["image_urls"] = "|".join(urls)
         if "title" in classes:
             self._start_field("title")
         elif "price" in classes:
@@ -61,4 +68,3 @@ def extract_products(html: str) -> list[dict[str, str]]:
     parser = ProductHTMLParser()
     parser.feed(html)
     return parser.records
-

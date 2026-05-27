@@ -6,3 +6,5 @@ __pycache__/
 scrape-output/
 examples/output/*
 !examples/output/.gitkeep
+!examples/output/records.jsonl
+!examples/output/load.sql

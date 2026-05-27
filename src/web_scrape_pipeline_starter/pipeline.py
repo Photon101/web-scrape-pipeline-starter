@@ -14,9 +14,13 @@ from .html_extract import extract_products
 @dataclass(frozen=True)
 class ProductRecord:
     record_id: str
+    sku: str
     title: str
-    price_gbp: float | None
+    price_amount: float | None
+    price_currency: str | None
     availability: str
+    product_url: str | None
+    image_urls: list[str]
     source_url: str
     source_hash: str
     scraped_at: str
@@ -64,9 +68,13 @@ def normalize_record(raw: dict[str, str], source_url: str, source_hash: str, scr
     availability = normalize_availability(raw.get("availability", "unknown"))
     return ProductRecord(
         record_id=slug(raw["record_id"]),
+        sku=raw["record_id"].strip(),
         title=" ".join(raw["title"].split()),
-        price_gbp=parse_price(raw.get("price", "")),
+        price_amount=parse_price(raw.get("price", "")),
+        price_currency=parse_currency(raw.get("price", "")),
         availability=availability,
+        product_url=clean_optional(raw.get("product_url", "")),
+        image_urls=split_urls(raw.get("image_urls", "")),
         source_url=source_url,
         source_hash=source_hash,
         scraped_at=scraped_at,
@@ -78,6 +86,22 @@ def parse_price(value: str) -> float | None:
     if not match:
         return None
     return round(float(match.group(1)), 2)
+
+
+def parse_currency(value: str) -> str | None:
+    symbols = {
+        "£": "GBP",
+        "$": "USD",
+        "€": "EUR",
+        "₹": "INR",
+    }
+    for symbol, currency in symbols.items():
+        if symbol in value:
+            return currency
+    match = re.search(r"\b(GBP|USD|EUR|INR|CAD|AUD)\b", value, flags=re.IGNORECASE)
+    if match:
+        return match.group(1).upper()
+    return None
 
 
 def normalize_availability(value: str) -> str:
@@ -95,6 +119,15 @@ def slug(value: str) -> str:
     return re.sub(r"[^a-z0-9._-]+", "-", value.strip().lower()).strip("-")
 
 
+def clean_optional(value: str) -> str | None:
+    cleaned = value.strip()
+    return cleaned or None
+
+
+def split_urls(value: str) -> list[str]:
+    return [url.strip() for url in value.split("|") if url.strip()]
+
+
 def write_jsonl(records: list[ProductRecord], path: Path) -> None:
     with path.open("w", encoding="utf-8") as handle:
         for record in records:
@@ -107,16 +140,23 @@ def write_postgres_upserts(records: list[ProductRecord], path: Path) -> None:
         "",
     ]
     for record in records:
-        price = "NULL" if record.price_gbp is None else f"{record.price_gbp:.2f}"
+        price = "NULL" if record.price_amount is None else f"{record.price_amount:.2f}"
+        currency = "NULL" if record.price_currency is None else sql(record.price_currency)
+        product_url = "NULL" if record.product_url is None else sql(record.product_url)
+        image_urls = "ARRAY[]::text[]" if not record.image_urls else "ARRAY[" + ", ".join(sql(url) for url in record.image_urls) + "]"
         lines.append(
             "INSERT INTO scraped_products "
-            "(record_id, title, price_gbp, availability, source_url, source_hash, scraped_at) "
-            f"VALUES ({sql(record.record_id)}, {sql(record.title)}, {price}, {sql(record.availability)}, "
-            f"{sql(record.source_url)}, {sql(record.source_hash)}, {sql(record.scraped_at)}::timestamptz) "
+            "(record_id, sku, title, price_amount, price_currency, availability, product_url, image_urls, source_url, source_hash, scraped_at) "
+            f"VALUES ({sql(record.record_id)}, {sql(record.sku)}, {sql(record.title)}, {price}, {currency}, {sql(record.availability)}, "
+            f"{product_url}, {image_urls}, {sql(record.source_url)}, {sql(record.source_hash)}, {sql(record.scraped_at)}::timestamptz) "
             "ON CONFLICT (record_id) DO UPDATE SET "
+            "sku = EXCLUDED.sku, "
             "title = EXCLUDED.title, "
-            "price_gbp = EXCLUDED.price_gbp, "
+            "price_amount = EXCLUDED.price_amount, "
+            "price_currency = EXCLUDED.price_currency, "
             "availability = EXCLUDED.availability, "
+            "product_url = EXCLUDED.product_url, "
+            "image_urls = EXCLUDED.image_urls, "
             "source_url = EXCLUDED.source_url, "
             "source_hash = EXCLUDED.source_hash, "
             "scraped_at = EXCLUDED.scraped_at;"
@@ -126,4 +166,3 @@ def write_postgres_upserts(records: list[ProductRecord], path: Path) -> None:
 
 def sql(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
-
